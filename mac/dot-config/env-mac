@@ -10,5 +10,9 @@ BUN_BIN=$HOME/.bun/bin/
 # Add android binaries
 PATH=$ANDROID_STUFF:$BUN_BIN:$PATH
 
+# opencode bin (installed with their own install script)
+export PATH=/Users/juuso.elo-rauta/.opencode/bin:$PATH
+# pi coding agent
+export PI_CODING_AGENT_DIR="$HOME/.config/pi"
 
 eval "$(/opt/homebrew/bin/brew shellenv)"

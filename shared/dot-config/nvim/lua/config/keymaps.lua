@@ -30,3 +30,24 @@ end, { desc = "Run current file as script on the background" })
 map("n", "<leader>rp", function()
   execute_current_file(true)
 end, { desc = "Run current file as script in a tmux popup" })
+
+-- Split binds
+map("n", "<C-W>h", function()
+  vim.o.splitright = false
+  vim.cmd("vsplit")
+end, { desc = "New pane below current one" })
+
+map("n", "<C-W>j", function()
+  vim.o.splitbelow = true
+  vim.cmd("split")
+end, { desc = "New pane below current one" })
+
+map("n", "<C-W>k", function()
+  vim.o.splitbelow = false
+  vim.cmd("split")
+end, { desc = "New pane below current one" })
+
+map("n", "<C-W>l", function()
+  vim.o.splitright = true
+  vim.cmd("vsplit")
+end, { desc = "New pane below current one" })

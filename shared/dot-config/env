@@ -31,8 +31,15 @@ export MANPAGER="nvim +Man!"
 
 export NVM_DIR="$HOME/.nvm"
 
+function dedupe_path() {
+  echo "$1" | tr ':' '\n' | sort | uniq | tr '\n' ':'
+}
+
 # clean up path... it gets crowded when reloading configs
-export PATH=$(echo "$LOCAL_BINS:$PATH" | tr ':' '\n' | sort | uniq | tr '\n' ':')
+export PATH=$(dedupe_path "$LOCAL_BINS:$PATH")
+
+# $XDG_CONFIG_HOME/zsh/completions:
+export FPATH=$(dedupe_path "$XDG_CONFIG_HOME/zsh/completions:$FPATH")
 
 export COLORSCHEME="tokyo-night-storm"
 

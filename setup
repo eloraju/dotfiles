@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # run in bash to avoid issues with zsh not being installed yet
 
+# make the script runnable from anywhere by anchoring to its own location
+cd "$(dirname "$(realpath "$0")")" || exit 1
+
 # make sure some directories exist so they don't
 # point to this repo
 # e.g. ~/.local/share/zsh/history is someting that shouldn't end up
@@ -26,13 +29,13 @@ function test_stow() {
 delete_flag=
 reset_flag=
 test_flag=
-skip_flag=
+skip_install_flag=
 while getopts drts option; do
   case $option in
   d) delete_flag=1 ;;
   r) reset_flag=1 ;;
   t) test_flag=1 ;;
-  s) skip_flag=1 ;;
+  s) skip_install_flag=1 ;;
   *) ;;
   esac
 done
@@ -78,7 +81,7 @@ fi
 echo "Setting up dotfiles"
 set_dotfiles $os
 
-if [[ -n $skip_flag ]]; then
+if [[ -n $skip_install_flag ]]; then
   echo "Skipping installation"
   exit 0
 fi

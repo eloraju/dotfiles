@@ -41,6 +41,7 @@ bindkey '^e' edit-command-line
 # Source envs and aliases before trying to init anything
 source ~/.config/env
 source ~/.config/aliasrc
+source ~/.config/funcrc
 
 # init mac stuff only on mac
 if [ "$(uname)" = "Darwin" ]; then
@@ -55,29 +56,12 @@ source ~/.config/zsh/npm_completion.zsh
 source <(fzf --zsh)
 
 eval "$(zoxide init zsh --cmd cd)"
-
-# list files on directory change
-function cd() {
-  __zoxide_z "$@" && ll 
-
-  if [ -n $TMUX ]; then
-    __tmux_utils git_branch
-  fi
-}
-
-# helper to reaload zsh config
-function reload-config() {
-  source ~/.config/zsh/.zshrc
-}
-
 eval "$(mise activate zsh)"
-
-# Prompt
-#eval "$(starship init zsh)"
 eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/prompt.yml)"
-
 eval "$(op completion zsh)"
+eval "$(docker completion zsh)"
 
+which pnpm &>/dev/null && eval "$(pnpm completion zsh)"
 # Start tmux (only for interactive shells)
 if [ -z "$TMUX" ] && [[ -o interactive ]]; then
   SESSION_CWD=${HOME}
@@ -99,3 +83,6 @@ autoload -Uz compinit
 compinit
 _comp_options+=(globdots)
 
+
+# bun completions
+[ -s "/Users/juuso.elo-rauta/.bun/_bun" ] && source "/Users/juuso.elo-rauta/.bun/_bun"

@@ -36,5 +36,6 @@ alias ...="cd ../.."
 alias ....="cd ../../.."
 
 alias wlaude='CLAUDE_CONFIG_DIR=~/.config/claude/wd claude'
+alias mlaude='CLAUDE_CONFIG_DIR=~/.config/claude/my claude'
 
 alias fabric='fabric-ai'

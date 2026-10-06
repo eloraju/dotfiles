@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+
+# list files on directory change
+function cd() {
+  __zoxide_z "$@" && ll
+
+  if [ -n $TMUX ]; then
+    __tmux_utils git_branch
+  fi
+}
+
+# helper to reaload zsh config
+function reload-config() {
+  source ~/.config/zsh/.zshrc
+}
+
+function reload-funcs() {
+  source ~/.config/funcrc
+}
+
+function reset-confs() {
+  ~/repos/dotfiles/setup -rs
+}

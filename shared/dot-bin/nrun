@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+
+if [[ ! -f package.json ]]; then
+  echo "nrun: no package.json in $(pwd)" >&2
+  exit 1
+fi
+
+FZF_ARGS=(
+  --tmux
+  --preview 'echo; jq -r --arg k {} ".scripts[\$k]" package.json | bat -l bash --color=always -pp'
+  --layout reverse
+  --preview-window 'top,3,border-bottom'
+  --info inline-right
+)
+
+runCmd=$(jq -r '.scripts // {} | keys[]' package.json | fzf "${FZF_ARGS[@]}")
+
+if [[ -z "$runCmd" ]]; then
+  exit 0
+fi
+
+# try to find what package manager to use, fallback to npm 
+pkgman=$(jq -r '.packageManager // "npm@0"' package.json | cut -d"@" -f1)
+
+echo "> $pkgman run $runCmd"
+
+exec "$pkgman" run "$runCmd"

@@ -1,0 +1,4 @@
+[[mgr.prepend_keymap]]
+on = "<C-S-p>"
+run = "hardlink --follow"
+desc = "Hardlink yanked files"

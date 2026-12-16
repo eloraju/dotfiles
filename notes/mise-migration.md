@@ -210,7 +210,57 @@ Everyday commands after the switch:
 5. Test on a clean machine or VM, one per OS.
 6. Delete `setup`, `pkgs`, `pkgs-linux`.
 
+## Shell completions
+
+Whether completions come along depends on how the software is installed:
+
+| Installed via | Completions |
+|---|---|
+| `pacman:` / `aur:` | Handled by the package, same as today. |
+| `brew-cask:` | mise links the cask's completions into the Homebrew prefix (macOS only). |
+| `brew:` formulae | Not stated in the docs. mise uses Homebrew's standard layout and linking, so they should land in `/opt/homebrew/share/zsh/site-functions` — unconfirmed. |
+| `[tools]` | Not automatic; mise only puts the tool on `PATH`. |
+| mise itself | Not installed by the `mise.run` installer that `bootstrap` uses. |
+
+Rule for deciding where a package goes: anything whose completions matter
+stays in `[bootstrap.packages]`; `[tools]` is for runtimes (node, python,
+rust) and tools where completions don't matter or the `--tool` form works.
+
+For the two rows that are not automatic:
+
+```sh
+mise completion zsh --install                 # mise's own → ~/.local/share/zsh/site-functions/_mise
+mise completion zsh --tool <name> --install   # a tool mise installed
+```
+
+- `--install` never edits startup files. For zsh it prints an `fpath+=` line
+  to add once; put it in `shared/dot-config/zsh/.zshrc` before `compinit`.
+- The `--tool` form writes a stub that asks mise for the script on each
+  completion, so it follows version changes. It only works for tools whose
+  metadata offers a completion source, so not for every tool.
+- `~/.local/share/zsh/site-functions` sits next to the zsh history directory
+  that must stay out of the repo; it is generated, so leave it unmanaged.
+
+Where this lands in the phases:
+
+- **Phase 1:** after `mise install`, run `mise completion zsh --tool <name>
+  --install` for any tool moved into `[tools]` that needs completions.
+- **Phase 4:**
+  - Add `mise completion zsh --install` to the `bootstrap` script after the
+    mise install line, and the `fpath+=` line to `.zshrc`.
+  - `zshrc-mac` adds `$(brew --prefix)/share/zsh/site-functions` to `FPATH`.
+    Keep the line, with `/opt/homebrew` hardcoded (already listed above).
+  - On the clean-machine test, check that completions for a `brew:` formula
+    work, which settles the unconfirmed row.
+
+Unaffected: the `eval "$(<tool> completion zsh)"` lines in `.zshrc` (`op`,
+`docker`, `pnpm`) and the sourced `npm_completion.zsh` work the same however
+the tool is installed.
+
 ## Open questions
+
+- **Completions for `brew:` formulae.** Expected to be linked into the prefix
+  like Homebrew does, but the docs only say so for casks.
 
 - **AUR key syntax.** The docs list an `aur` manager (runs through `paru` or
   `yay`) but show no example key; `"aur:<name>"` is a guess. Also unknown:

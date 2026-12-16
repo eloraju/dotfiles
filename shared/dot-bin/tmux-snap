@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Save tmux sessions (with Claude session ids) to a CSV and restore them.
+# Spec: SPEC.md in the dotfiles repo root.
+set -euo pipefail
+
+DATA_DIR="$HOME/.local/share/tmux-snap"
+CSV="$DATA_DIR/sessions.csv"
+HEADER="session,window_index,window_name,pane_index,cwd,command,config_dir,claude_session_id"
+# pane_id is last: used for joining, never written to the CSV
+PANE_FORMAT=$'#{session_name}\t#{window_index}\t#{window_name}\t#{pane_index}\t#{pane_current_path}\t#{pane_current_command}\t#{pane_id}'
+
+usage() {
+  cat <<EOF
+usage: tmux-snap <save|restore>
+  save     write every tmux pane (and Claude session ids) to $CSV
+  restore  recreate saved sessions that aren't running
+EOF
+}
+
+warn() {
+  echo "tmux-snap: $*" >&2
+}
+
+die() {
+  warn "$@"
+  exit 1
+}
+
+list_panes() {
+  tmux list-panes -a -F "$PANE_FORMAT" | sort -t $'\t' -k1,1 -k2,2n -k4,4n
+}
+
+# Live Claude instances as: pane_id<TAB>config_dir<TAB>session_id
+# Each running instance writes <config_dir>/sessions/<pid>.json with a
+# "tmux": "<session>:@<win>.%<pane>" field; the pane id survives renames.
+claude_panes() {
+  if ! command -v jq >/dev/null; then
+    echo "tmux-snap: jq not found, Claude sessions not detected" >&2
+    return 0
+  fi
+
+  local f pid pane sid
+  for f in "$HOME"/.config/claude/*/sessions/*.json "$HOME"/.claude/sessions/*.json; do
+    [[ -f $f ]] || continue
+    IFS=$'\t' read -r pid pane sid < <(
+      jq -r '[.pid, ((.tmux // "") | split(".") | last // ""), .sessionId // ""] | @tsv' "$f" 2>/dev/null
+    ) || continue
+    [[ $pane == %* && -n $sid ]] || continue
+    kill -0 "$pid" 2>/dev/null || continue # stale file from a dead instance
+    printf '%s\t%s\t%s\n' "$pane" "${f%/sessions/*}" "$sid"
+  done
+}
+
+# Tab-separated pane rows -> CSV rows, annotated with Claude info from the
+# file in $1 (claude_panes output). Rows with a comma in any field are skipped.
+to_csv() {
+  awk -F'\t' -v OFS=, -v claude="$1" '
+    BEGIN {
+      while ((getline line < claude) > 0) {
+        split(line, c, "\t")
+        dir[c[1]] = c[2]
+        sid[c[1]] = c[3]
+      }
+    }
+    /,/ { printf "tmux-snap: skipping pane %s:%s.%s (comma in a field)\n", $1, $2, $4 > "/dev/stderr"; next }
+    $7 in sid { print $1, $2, $3, $4, $5, "claude", dir[$7], sid[$7]; next }
+    { print $1, $2, $3, $4, $5, $6, "", "" }'
+}
+
+summary() {
+  awk -F, '
+    NR == 1 { next }
+    !($1 in s) { s[$1]; n++ }
+    { p++ }
+    $6 == "claude" { c++ }
+    END { printf "saved %d sessions, %d panes (%d claude)\n", n, p, c }' "$CSV"
+}
+
+save() {
+  tmux has-session 2>/dev/null || die "no tmux server running"
+  mkdir -p "$DATA_DIR"
+
+  local tmp
+  tmp=$(mktemp "$DATA_DIR/.sessions.XXXXXX")
+  if ! { echo "$HEADER"; list_panes | to_csv <(claude_panes); } >"$tmp"; then
+    rm -f "$tmp"
+    die "save failed, $CSV left untouched"
+  fi
+  mv "$tmp" "$CSV"
+  summary
+}
+
+# Start what the pane was running at save time. Typed into the pane's shell
+# (not exec'd), so the shell survives when the program exits.
+start_command() {
+  local pane=$1 cmd=$2 config_dir=$3 session_id=$4
+  case $cmd in
+    claude)
+      [[ -n $session_id ]] || return 0
+      tmux send-keys -t "$pane" \
+        "CLAUDE_CONFIG_DIR=$(printf %q "$config_dir") claude --resume $session_id" Enter
+      ;;
+    nvim) tmux send-keys -t "$pane" "v ." Enter ;;
+  esac
+}
+
+# Rebuild sessions from the CSV. Running sessions are skipped, never touched.
+# Window names aren't restored: setting one would turn automatic-rename off.
+restore() {
+  [[ -f $CSV ]] || die "no snapshot at $CSV (run: tmux-snap save)"
+
+  local session win _name _pane_idx cwd cmd config_dir session_id
+  local cur="" skip=0 last_win="" pane="" restored=0 skipped=0
+  while IFS=, read -r session win _name _pane_idx cwd cmd config_dir session_id; do
+    if [[ $session != "$cur" ]]; then # first row of a session
+      cur=$session last_win=""
+      if tmux has-session -t "=$session" 2>/dev/null; then
+        echo "skip $session (exists)"
+        skip=1 skipped=$((skipped + 1))
+        continue
+      fi
+      skip=0
+      if ! pane=$(tmux new-session -d -s "$session" -c "$cwd" -P -F '#{pane_id}'); then
+        warn "could not create session $session"
+        skip=1
+        continue
+      fi
+      # The first window gets base-index; move it to the saved index if they differ
+      if [[ $(tmux display -p -t "$pane" '#{window_index}') != "$win" ]]; then
+        tmux move-window -s "$pane" -t "=$session:$win" || warn "could not move $session window to index $win"
+      fi
+      restored=$((restored + 1))
+    elif ((skip)); then
+      continue
+    elif [[ $win != "$last_win" ]]; then
+      pane=$(tmux new-window -d -t "=$session:$win" -c "$cwd" -P -F '#{pane_id}') ||
+        { warn "could not create window $session:$win"; continue; }
+    else
+      pane=$(tmux split-window -d -t "$pane" -c "$cwd" -P -F '#{pane_id}') ||
+        { warn "could not split a pane in $session:$win"; continue; }
+      # Re-tile after every split so small detached windows don't run out of room
+      tmux select-layout -t "$pane" tiled >/dev/null
+    fi
+    last_win=$win
+    start_command "$pane" "$cmd" "$config_dir" "$session_id"
+  done < <(tail -n +2 "$CSV")
+
+  echo "restored $restored sessions, skipped $skipped"
+}
+
+main() {
+  case "${1:-}" in
+    save) save ;;
+    restore) restore ;;
+    -h | --help) usage ;;
+    *)
+      usage >&2
+      exit 2
+      ;;
+  esac
+}
+
+main "$@"

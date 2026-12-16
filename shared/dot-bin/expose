@@ -1,0 +1,536 @@
+#!/usr/bin/env bash
+#
+# Expose a local port at https://<subdomain>.mursunet.org through the
+# self-hosted NetBird reverse proxy, using the management API.
+
+BASE_DOMAIN="mursunet.org"
+OP_API_HOST_REF="op://Lab/Netbird token/hostname"
+OP_API_TOKEN_REF="op://Lab/Netbird token/credential"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/expose"
+NAME_PREFIX="expose-"
+POLL_SECONDS=5
+READY_TIMEOUT=30
+TLS_TIMEOUT=120
+
+SELF="$(realpath "${BASH_SOURCE[0]}")"
+
+usage() {
+  cat <<EOF
+Expose a local port at https://<subdomain>.$BASE_DOMAIN
+
+Usage
+  expose [flags] open <port> [subdomain]   Create a reverse proxy service
+  expose close <port|subdomain>            Close an exposed service
+  expose list                              List exposed services
+
+Flags
+  -b, --background          Keep the service up in the background
+  -p, --password <pw>       Require a password
+      --pin <digits>        Require a 6-digit PIN
+  -h, --help                Show this help
+
+Without a subdomain, a random short word is used. The service closes on
+Ctrl+C, on 'expose close', or when the port stops listening.
+
+Closing a named subdomain only disables its service, so the name stays
+reserved and reopens quickly. A random subdomain is deleted.
+EOF
+}
+
+# ---------- output ----------
+
+red=$'\e[31m' green=$'\e[32m' yellow=$'\e[33m' dim=$'\e[2m' bold=$'\e[1m' reset=$'\e[0m'
+
+die() {
+  echo "${red}$*${reset}" >&2
+  exit 1
+}
+
+warn() {
+  echo "${yellow}$*${reset}" >&2
+}
+
+banner() {
+  local url="$1"
+  if command -v gum >/dev/null; then
+    gum style --border rounded --border-foreground 212 --foreground 212 \
+      --bold --padding "1 4" --margin "0 2" "$url"
+  else
+    local line
+    line=$(printf '─%.0s' $(seq 1 $((${#url} + 8))))
+    printf '  ╭%s╮\n  │%*s│\n  │    %s%s%s    │\n  │%*s│\n  ╰%s╯\n' \
+      "$line" $((${#url} + 8)) "" "$bold$green" "$url" "$reset" $((${#url} + 8)) "" "$line"
+  fi
+}
+
+# ---------- api ----------
+
+load_credentials() {
+  if [[ -z "$NETBIRD_API_URL" ]]; then
+    local host
+    host=$(op read "$OP_API_HOST_REF") || die "Could not read the management host from 1Password."
+    NETBIRD_API_URL="https://$host"
+  fi
+  if [[ -z "$NETBIRD_API_TOKEN" ]]; then
+    NETBIRD_API_TOKEN=$(op read "$OP_API_TOKEN_REF") || die "Could not read the API token from 1Password."
+  fi
+  export NETBIRD_API_URL NETBIRD_API_TOKEN
+}
+
+# api <method> <path> [json body]; prints the response body, fails on non-2xx
+api() {
+  local method="$1" path="$2" body="$3" response status
+  local args=(-sS -X "$method" -H "Authorization: Token $NETBIRD_API_TOKEN" -H "Accept: application/json"
+    -w $'\n%{http_code}')
+  [[ -n "$body" ]] && args+=(-H "Content-Type: application/json" --data "$body")
+  response=$(curl "${args[@]}" "$NETBIRD_API_URL/api/$path") || return 1
+  status="${response##*$'\n'}"
+  response="${response%$'\n'*}"
+  if [[ "$status" != 2* ]]; then
+    echo "${red}API $method /$path failed ($status): $response${reset}" >&2
+    return 1
+  fi
+  printf '%s' "$response"
+}
+
+my_ip() {
+  local ip
+  ip=$(netbird status --json 2>/dev/null | jq -r '.netbirdIp // empty') || true
+  [[ -n "$ip" ]] || die "NetBird is not connected. Run 'netbird up' first."
+  echo "${ip%%/*}"
+}
+
+my_peer_id() {
+  local ip="$1" id
+  id=$(api GET peers | jq -r --arg ip "$ip" '.[] | select(.ip == $ip) | .id') || exit 1
+  [[ -n "$id" ]] || die "No peer with IP $ip in the management API."
+  echo "$id"
+}
+
+require_base_domain() {
+  local validated
+  validated=$(api GET reverse-proxies/domains |
+    jq -r --arg d "$BASE_DOMAIN" '.[] | select(.domain == $d) | .validated') || exit 1
+  [[ "$validated" == "true" ]] || die "$BASE_DOMAIN is not a validated custom domain in NetBird."
+}
+
+domain_taken() {
+  local services="$1" domain="$2"
+  jq -e --arg d "$domain" 'any(.[]; .domain == $d)' <<<"$services" >/dev/null
+}
+
+# Prints the id of a disabled service this script made earlier for the domain,
+# which a new exposure may take over. Prints nothing when the domain is free,
+# and fails when something else holds it.
+reusable_service() {
+  local services="$1" domain="$2" service
+  service=$(jq -c --arg d "$domain" 'first(.[] | select(.domain == $d)) // empty' <<<"$services")
+  [[ -n "$service" ]] || return 0
+  if [[ "$(jq -r .enabled <<<"$service")" == "true" ]] ||
+    [[ "$(jq -r .name <<<"$service")" != "$NAME_PREFIX"* ]]; then
+    return 1
+  fi
+  jq -r .id <<<"$service"
+}
+
+delete_service() {
+  api DELETE "reverse-proxies/services/$1" >/dev/null
+}
+
+# The API has no toggle, so this sends the service back with enabled off.
+# GET masks the password, so auth is left out, which also clears it.
+disable_service() {
+  local body
+  body=$(api GET "reverse-proxies/services/$1" | jq -c '{
+      name, domain, mode, pass_host_header, rewrite_redirects, private, access_restrictions,
+      targets: [.targets[] | {target_id, target_type, host, port, protocol, enabled}],
+      enabled: false
+    }') || return 1
+  api PUT "reverse-proxies/services/$1" "$body" >/dev/null
+}
+
+# Named exposures keep their subdomain reserved; random ones go away
+close_service() {
+  local id="$1" keep="$2"
+  if [[ "$keep" == "true" ]]; then
+    disable_service "$id"
+  else
+    delete_service "$id"
+  fi
+}
+
+# ---------- port ----------
+
+# Prints "<command> <address>" for each listener on the port
+listeners() {
+  lsof -nP -iTCP:"$1" -sTCP:LISTEN -Fcn 2>/dev/null |
+    awk '/^c/ { cmd = substr($0, 2) } /^n/ { print cmd, substr($0, 2) }' | sort -u
+}
+
+is_loopback() {
+  [[ "$1" == 127.* || "$1" == "[::1]:"* || "$1" == localhost:* ]]
+}
+
+# Fails unless something listens on the port on a non-loopback address
+check_port() {
+  local port="$1" found reachable=0 cmd addr
+  found=$(listeners "$port")
+  [[ -n "$found" ]] || die "Port $port has no listeners."
+  while read -r cmd addr; do
+    is_loopback "$addr" || reachable=1
+  done <<<"$found"
+  if ((!reachable)); then
+    die "Port $port only listens on loopback ($(awk '{print $2}' <<<"$found" | paste -sd, -)).
+The proxy reaches this machine on its NetBird IP, so bind to 0.0.0.0 instead
+(for Vite: --host 0.0.0.0)."
+  fi
+}
+
+process_name() {
+  listeners "$1" | awk '{ print $1; exit }'
+}
+
+port_listening() {
+  local cmd addr
+  while read -r cmd addr; do
+    [[ -n "$addr" ]] && ! is_loopback "$addr" && return 0
+  done < <(listeners "$1")
+  return 1
+}
+
+# ---------- state ----------
+
+state_file() {
+  echo "$STATE_DIR/$1.json"
+}
+
+state_get() {
+  jq -r ".$2 // empty" "$(state_file "$1")" 2>/dev/null
+}
+
+pid_alive() {
+  [[ -n "$1" ]] && kill -0 "$1" 2>/dev/null
+}
+
+# Prints the port whose state matches a port or a subdomain
+find_state() {
+  local key="$1" f
+  if [[ "$key" =~ ^[0-9]+$ ]]; then
+    [[ -f "$(state_file "$key")" ]] && echo "$key"
+    return
+  fi
+  for f in "$STATE_DIR"/*.json; do
+    [[ -f "$f" ]] || continue
+    if [[ "$(jq -r .subdomain "$f")" == "$key" ]]; then
+      jq -r .port "$f"
+      return
+    fi
+  done
+}
+
+# ---------- watch ----------
+
+watch_cleanup() {
+  local port="$1" id
+  trap - INT TERM EXIT
+  id=$(state_get "$port" id)
+  if [[ -n "$id" ]]; then
+    if close_service "$id" "$(state_get "$port" keep)"; then
+      echo "Closed https://$(state_get "$port" subdomain).$BASE_DOMAIN"
+    else
+      warn "Could not close service $id. Disable it in the dashboard."
+    fi
+  fi
+  rm -f "$(state_file "$port")"
+  exit 0
+}
+
+# Keeps the service up until a signal arrives or the port stops listening
+watch() {
+  local port="$1"
+  trap 'watch_cleanup "$port"' INT TERM EXIT
+  while :; do
+    sleep "$POLL_SECONDS" &
+    wait $!
+    if ! port_listening "$port"; then
+      echo "Port $port stopped listening, closing."
+      watch_cleanup "$port"
+    fi
+  done
+}
+
+# ---------- commands ----------
+
+random_subdomain() {
+  local services="$1" word i
+  for i in $(seq 1 10); do
+    word=$(grep -E '^[a-z]{3,5}$' /usr/share/dict/words | sort -R | head -1)
+    domain_taken "$services" "$word.$BASE_DOMAIN" || {
+      echo "$word"
+      return
+    }
+  done
+  die "Could not find a free random subdomain. Give one explicitly."
+}
+
+wait_until_active() {
+  local id="$1" status="" waited=0
+  while ((waited < READY_TIMEOUT)); do
+    status=$(api GET "reverse-proxies/services/$id" | jq -r '.meta.status // empty')
+    [[ "$status" == "active" ]] && return 0
+    sleep 2
+    waited=$((waited + 2))
+  done
+  warn "Service is not active yet (status: ${status:-unknown}). It may need a moment."
+}
+
+# The proxy picks up a new certificate a while after management reports
+# the service active; until then TLS handshakes fail
+wait_until_reachable() {
+  local url="$1"
+  local check="end=\$((SECONDS + $TLS_TIMEOUT))
+    until curl -s -o /dev/null --max-time 5 '$url'; do
+      ((SECONDS > end)) && exit 1
+      sleep 2
+    done"
+  if command -v gum >/dev/null; then
+    gum spin --title "Waiting for $url to answer…" -- bash -c "$check" && return
+  else
+    echo "${dim}Waiting for $url to answer…${reset}"
+    bash -c "$check" && return
+  fi
+  warn "$url does not answer yet. The certificate may still be propagating."
+}
+
+cmd_open() {
+  local port="$1" subdomain="$2"
+  [[ "$port" =~ ^[0-9]+$ ]] && ((port >= 1 && port <= 65535)) || die "Invalid port: '$port'."
+  if [[ -n "$subdomain" ]] && ! [[ "$subdomain" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]]; then
+    die "Invalid subdomain: '$subdomain'. Use lowercase letters, digits and hyphens."
+  fi
+  if [[ -n "$pin" ]] && ! [[ "$pin" =~ ^[0-9]{6}$ ]]; then
+    die "The PIN must be 6 digits."
+  fi
+
+  check_port "$port"
+
+  if [[ -f "$(state_file "$port")" ]]; then
+    if pid_alive "$(state_get "$port" pid)"; then
+      die "Port $port is already exposed at https://$(state_get "$port" subdomain).$BASE_DOMAIN"
+    fi
+    rm -f "$(state_file "$port")"
+  fi
+
+  load_credentials
+  require_base_domain
+
+  local ip peer_id services
+  ip=$(my_ip)
+  peer_id=$(my_peer_id "$ip")
+  services=$(api GET reverse-proxies/services) || exit 1
+
+  # A named subdomain stays reserved as a disabled service after closing,
+  # so reopening it skips issuing a new certificate
+  local keep=false id=""
+  if [[ -z "$subdomain" ]]; then
+    subdomain=$(random_subdomain "$services")
+  else
+    keep=true
+    id=$(reusable_service "$services" "$subdomain.$BASE_DOMAIN") ||
+      die "Subdomain \"$subdomain\" is already in use."
+  fi
+
+  local domain="$subdomain.$BASE_DOMAIN" auth='{}' protection="public"
+  if [[ -n "$password" ]]; then
+    auth=$(jq -n --arg pw "$password" '{password_auth: {enabled: true, password: $pw}}')
+    protection="password protected"
+  elif [[ -n "$pin" ]]; then
+    auth=$(jq -n --arg pin "$pin" '{pin_auth: {enabled: true, pin: $pin}}')
+    protection="PIN protected"
+  fi
+
+  local body
+  body=$(jq -n --arg name "$NAME_PREFIX$subdomain" --arg domain "$domain" \
+    --arg peer "$peer_id" --arg ip "$ip" --argjson port "$port" --argjson auth "$auth" '{
+      name: $name, domain: $domain, mode: "http", enabled: true,
+      pass_host_header: true, private: false, auth: $auth,
+      targets: [{target_id: $peer, target_type: "peer", host: $ip,
+                 port: $port, protocol: "http", enabled: true}]
+    }')
+  if [[ -n "$id" ]]; then
+    # Overwrite the whole service: the old one may point at another peer,
+    # port or password
+    api PUT "reverse-proxies/services/$id" "$body" >/dev/null || die "Re-enabling the service failed."
+  else
+    id=$(api POST reverse-proxies/services "$body" | jq -r '.id // empty')
+    [[ -n "$id" ]] || die "Creating the service failed."
+  fi
+
+  mkdir -p "$STATE_DIR"
+  local process mode="foreground"
+  process=$(process_name "$port")
+  ((background)) && mode="background"
+  jq -n --argjson port "$port" --arg subdomain "$subdomain" --arg id "$id" \
+    --arg process "$process" --arg mode "$mode" --argjson pid $$ --argjson keep "$keep" \
+    '{port: $port, subdomain: $subdomain, id: $id, process: $process, mode: $mode, pid: $pid, keep: $keep}' \
+    >"$(state_file "$port")"
+
+  if ((background)); then
+    # The state must be in place before the watcher can clean it up
+    nohup "$SELF" __watch "$port" >"$STATE_DIR/$port.log" 2>&1 &
+    local watcher=$!
+    disown
+    jq --argjson pid "$watcher" '.pid = $pid' "$(state_file "$port")" >"$(state_file "$port").tmp" &&
+      mv "$(state_file "$port").tmp" "$(state_file "$port")"
+  else
+    trap 'watch_cleanup "$port"' INT TERM EXIT
+  fi
+
+  local url="https://$domain" copied=""
+  wait_until_active "$id"
+  wait_until_reachable "$url"
+
+  if command -v pbcopy >/dev/null; then
+    printf '%s' "$url" | pbcopy
+    copied="copied to clipboard · "
+  fi
+
+  echo
+  echo "Port ${bold}$port${reset} ($process) is exposed at"
+  echo
+  banner "$url"
+  echo "  ${dim}${copied}${protection}${reset}"
+  echo
+
+  if ((background)); then
+    echo "Running in the background."
+    echo "Run ${bold}expose close $port${reset} to close."
+  else
+    echo "${dim}Ctrl+C to close${reset}"
+    watch "$port"
+  fi
+}
+
+cmd_close() {
+  local key="$1" port pid
+  [[ -n "$key" ]] || die "Usage: expose close <port|subdomain>"
+
+  port=$(find_state "$key")
+  if [[ -n "$port" ]]; then
+    local url
+    url="https://$(state_get "$port" subdomain).$BASE_DOMAIN"
+    pid=$(state_get "$port" pid)
+    if pid_alive "$pid"; then
+      kill -TERM "$pid"
+      local i
+      for i in $(seq 1 20); do
+        [[ -f "$(state_file "$port")" ]] || break
+        sleep 0.5
+      done
+      [[ -f "$(state_file "$port")" ]] || {
+        echo "Closed $url"
+        return
+      }
+      warn "The watcher did not exit. Closing the service directly."
+    fi
+    load_credentials
+    close_service "$(state_get "$port" id)" "$(state_get "$port" keep)" || exit 1
+    echo "Closed $url"
+    rm -f "$(state_file "$port")"
+    return
+  fi
+
+  # No local state: look for an enabled service this script created for this
+  # peer. Whether it had a random name is unknown, so it is only disabled.
+  load_credentials
+  local ip filter ids
+  ip=$(my_ip)
+  if [[ "$key" =~ ^[0-9]+$ ]]; then
+    filter='.targets[0].port == ($key | tonumber)'
+  else
+    filter='.domain == ($key + "." + $base)'
+  fi
+  ids=$(api GET reverse-proxies/services | jq -r --arg key "$key" --arg base "$BASE_DOMAIN" \
+    --arg ip "$ip" --arg prefix "$NAME_PREFIX" \
+    ".[] | select(.enabled and (.name | startswith(\$prefix)) and .targets[0].host == \$ip and $filter) | \"\(.id) \(.domain)\"") ||
+    exit 1
+  [[ -n "$ids" ]] || die "Nothing exposed on $key."
+  local id domain
+  while read -r id domain; do
+    disable_service "$id" && echo "Closed https://$domain"
+  done <<<"$ids"
+}
+
+cmd_list() {
+  local f rows=()
+  for f in "$STATE_DIR"/*.json; do
+    [[ -f "$f" ]] || continue
+    if ! pid_alive "$(jq -r .pid "$f")"; then
+      rm -f "$f"
+      continue
+    fi
+    rows+=("$(jq -r --arg base "$BASE_DOMAIN" \
+      '[.port, .subdomain, .process, .mode, "https://\(.subdomain).\($base)"] | @tsv' "$f")")
+  done
+
+  if ((${#rows[@]} == 0)); then
+    echo "No exposed services."
+    return
+  fi
+
+  echo
+  printf "${bold}%-8s %-20s %-12s %-12s %s${reset}\n" "Port" "Subdomain" "Process" "Mode" "URL"
+  local port subdomain process mode url
+  for row in "${rows[@]}"; do
+    IFS=$'\t' read -r port subdomain process mode url <<<"$row"
+    printf "%-8s %-20s %-12s %-12s %s\n" "$port" "$subdomain" "$process" "$mode" "$url"
+  done
+}
+
+# ---------- main ----------
+
+background=0
+password=""
+pin=""
+args=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+  -b | --background)
+    background=1
+    shift
+    ;;
+  -p | --password)
+    password="$2"
+    shift 2
+    ;;
+  --pin)
+    pin="$2"
+    shift 2
+    ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  -*) die "Unknown flag: $1" ;;
+  *)
+    args+=("$1")
+    shift
+    ;;
+  esac
+done
+
+for cmd in curl jq lsof netbird op; do
+  command -v "$cmd" >/dev/null || die "Missing dependency: $cmd"
+done
+
+case "${args[0]}" in
+open) cmd_open "${args[1]}" "${args[2]}" ;;
+close) cmd_close "${args[1]}" ;;
+list) cmd_list ;;
+__watch) watch "${args[1]}" ;;
+"")
+  usage
+  exit 1
+  ;;
+*) die "Unknown subcommand: ${args[0]}. See expose --help." ;;
+esac

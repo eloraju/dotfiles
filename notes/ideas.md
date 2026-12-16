@@ -26,3 +26,5 @@ Read null
 Read null
 Bash grep -n "LoginResponse:" src/types/abs-api.d.ts
 ```
+
+- [ ] a ssh wrapper that checks for tmux-config file on the host. if there is one, drop the current session, ssh and start a new session on the host. if there ISN'T then copy current tmux-confg to the host and then drop session+connect. this might require a dedicated ssh-config (and in that case it might be prudent to just use a different prefix for the host)

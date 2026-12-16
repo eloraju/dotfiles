@@ -1,4 +1,9 @@
 #!/bin/sh
 
 export ZDOTDIR="$HOME/.config/zsh"
-. "$HOME/.cargo/env"
+source $HOME/.config/env
+source $HOME/.config/aliasrc
+source "$HOME/.cargo/env"
+
+# sentry
+fpath=("/Users/juuso.elo-rauta/.local/share/zsh/site-functions" $fpath); if [[ -o interactive ]]; then if ! (( $+functions[compdef] )); then autoload -Uz compinit; compinit; fi; autoload -Uz _sentry; compdef _sentry sentry; fi

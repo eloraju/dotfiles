@@ -38,32 +38,32 @@ autoload edit-command-line
 zle -N edit-command-line
 bindkey '^e' edit-command-line
 
-# Source envs and aliases before trying to init anything
 source ~/.config/env
-source ~/.config/aliasrc
-source ~/.config/funcrc
 
 # init mac stuff only on mac
 if [ "$(uname)" = "Darwin" ]; then
   source "$XDG_CONFIG_HOME/zshrc-mac"
   source "$XDG_CONFIG_HOME/env-mac"
-  source "$XDG_CONFIG_HOME/aliasrc-mac"
 fi
 
-
+# Source envs so rest of the rc-file has access to extra binaries
 source ~/.config/zsh/npm_completion.zsh
-#fzf init
-source <(fzf --zsh)
 
+# init different cli tools
+source <(fzf --zsh)
 eval "$(zoxide init zsh --cmd cd)"
-eval "$(mise activate zsh)"
 eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/prompt.yml)"
 eval "$(op completion zsh)"
 eval "$(docker completion zsh)"
+eval "$(mise activate zsh)"
+
+# Source functions and aliases after everything else so defaults from inits don't override these
+source ~/.config/aliasrc
+source ~/.config/funcrc
 
 which pnpm &>/dev/null && eval "$(pnpm completion zsh)"
-# Start tmux (only for interactive shells)
-if [ -z "$TMUX" ] && [[ -o interactive ]]; then
+# Start tmux (only for interactive shells, not inside Rex)
+if [ -z "$TMUX" ] && [[ -o interactive ]] && [ "$TERM_PROGRAM" != "rex" ]; then
   SESSION_CWD=${HOME}
 
   if GIT_PROJECT_ROOT=$(git rev-parse --show-toplevel 2>/dev/null); then

@@ -25,11 +25,15 @@ export KEYTIMEOUT=1
 # it was received from stdin (it can't "undo" the hard-wrap caused by
 # man/groff). To prevent man/groff from hard-wrapping the manpage, you can set
 # $MANWIDTH=999 in your environment.
-
 export MANWIDTH=999
 export MANPAGER="nvim +Man!"
 
 export NVM_DIR="$HOME/.nvm"
+
+# Setup envs for own and client paths
+export REPOS_ROOT=$HOME/repos
+export REPOS_OWN=$REPOS_ROOT/o
+export DOTFILES_REPO=$REPOS_ROOT/dotfiles
 
 function dedupe_path() {
   echo "$1" | tr ':' '\n' | sort | uniq | tr '\n' ':'

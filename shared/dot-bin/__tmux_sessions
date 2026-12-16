@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Session switcher (prefix + s), replaces the default choose-tree.
+# Lists running sessions most-recently-used first, current session excluded,
+# so a plain Enter jumps back to the previous session.
+
+FZF_ARGS=(
+  --tmux center,80%,70%
+  --layout reverse
+  --delimiter '\t'
+  --tiebreak index
+  --border-label ' sessions '
+  --header 'enter: switch/create · ctrl-x: kill · ctrl-r: rename'
+  --preview "$0 preview {1}"
+  --preview-window right,65%
+  --bind 'enter:accept-or-print-query'
+  --bind "ctrl-x:execute-silent(tmux kill-session -t ={1})+reload($0 list)"
+  --bind "ctrl-r:execute($0 rename {1})+reload($0 list)"
+)
+
+list() {
+  local current=$(tmux display-message -p '#S')
+  tmux list-sessions -F $'#{session_last_attached}\t#{session_name}\t#{session_windows}\t#{?session_attached,●,}' |
+    sort -rn |
+    awk -F'\t' -v OFS='\t' -v cur="$current" '$2 != cur { print $2, $3 " win", $4 }'
+}
+
+preview() {
+  # Window list with each window's active pane path, then the active pane itself
+  tmux list-windows -t "=$1" -F '#{?window_active,▶, } #I:#W  #{pane_current_path}' | sed "s|$HOME|~|"
+  echo
+  tmux capture-pane -ep -t "=$1"
+}
+
+rename() {
+  local name
+  read -rp "rename '$1' to: " name
+  [[ -n $name ]] && tmux rename-session -t "=$1" "$name"
+}
+
+main() {
+  local selection
+  selection=$(list | fzf "${FZF_ARGS[@]}") || exit 0
+
+  # Either a listed session or the raw query when nothing matched
+  local session=$(cut -f1 <<<"$selection")
+  [[ -z $session ]] && exit 0
+  # tmux replaces these in session names anyway, keep the target consistent
+  session=${session//[.:]/_}
+
+  if ! tmux has-session -t "=$session" 2>/dev/null; then
+    tmux new-session -ds "$session" -c "$HOME"
+  fi
+  tmux switch-client -t "=$session"
+}
+
+"${@:-main}"

@@ -48,6 +48,10 @@ main() {
 
   # the mise.run installer does not set up completions
   mise completion zsh --install
+
+  # completions for the tools mise just installed; later installs are
+  # covered by the postinstall hook in mise/config.toml
+  mise exec -- misecompsync --quiet
 }
 
 main "$@"

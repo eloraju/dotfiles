@@ -62,6 +62,8 @@ source ~/.config/aliasrc
 source ~/.config/funcrc
 
 fpath+=("$HOME/.local/share/zsh/site-functions")
+# completions for mise-installed tools, written by misecompsync
+fpath+=("${XDG_DATA_HOME:-$HOME/.local/share}/mise-completions/zsh")
 
 which pnpm &>/dev/null && eval "$(pnpm completion zsh)"
 # Start tmux (only for interactive shells, not inside Rex)

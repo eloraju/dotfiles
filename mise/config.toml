@@ -4,17 +4,24 @@ python = "3.14"
 rust = "latest"
 antigravity-cli = "latest"
 "npm:typescript-language-server" = "latest"
+"github:alltuner/mise-completions-sync" = "latest" # the command is `misecompsync`
+
+# Write shell completions for each tool mise installs, into
+# ~/.local/share/mise-completions/<shell>/ (added to fpath in .zshrc).
+# Guarded so an install still succeeds before misecompsync itself exists.
+[hooks]
+postinstall = "command -v misecompsync >/dev/null && misecompsync --new-only --quiet || true"
 
 [settings]
-dotfiles.root = "~/repos/dotfiles"   # group roots are relative to this
-dotfiles.relative_symlinks = true    # same link style stow used
+dotfiles.root = "~/repos/dotfiles" # group roots are relative to this
+dotfiles.relative_symlinks = true  # same link style stow used
 
 # Each group deploys its tree into ~ file by file (symlink-each).
 # `entries` link a directory as a whole, so new files in it need no re-apply
 # and untracked content (tmux plugins, zsh caches) is not walked.
 
-[dotfile_groups.shared]              # root = <dotfiles.root>/shared
-dot_prefix = true                    # dot-config -> .config
+[dotfile_groups.shared] # root = <dotfiles.root>/shared
+dot_prefix = true                                   # dot-config -> .config
 exclude = ["dot-config/.gitignore", "**/.DS_Store"]
 
 [dotfile_groups.shared.entries]
@@ -39,13 +46,12 @@ dot_prefix = true
 exclude = ["**/.DS_Store"]
 
 [dotfile_groups.linux.entries]
-"~/.config/awesome" = { mode = "symlink" }
 "~/.config/ghostty" = { mode = "symlink" }
 "~/.config/hypr" = { mode = "symlink" }
 "~/.config/noctalia" = { mode = "symlink" }
 
 [bootstrap]
-dotfile_groups = ["shared"]          # fallback; the per-OS files replace this list
+dotfile_groups = ["shared"] # fallback; the per-OS files replace this list
 
 # Installed only by `mise bootstrap` / `mise bootstrap packages apply`.
 # A key without a prefix uses the machine's own manager: pacman on Arch, brew on macOS.
@@ -53,7 +59,6 @@ dotfile_groups = ["shared"]          # fallback; the per-OS files replace this l
 bat = "latest"
 btop = "latest"
 eza = "latest"
-fabric-ai = "latest"
 fd = "latest"
 fzf = "latest"
 gum = "latest"

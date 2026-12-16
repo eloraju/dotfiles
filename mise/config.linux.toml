@@ -13,8 +13,9 @@ man-db = "latest"
 opencode = "latest"
 tailscale = "latest"
 wiremix = "latest"
-zsh = "latest"                     # macOS ships its own
+zsh = "latest"       # macOS ships its own
 # AUR, built with paru (the bootstrap script installs it)
 "aur:1password" = "latest"
+"aur:1password-cli" = "latest"
 "aur:bazecor" = "latest"
-"aur:oh-my-posh-bin" = "latest"   # not in the official Arch repos
+"aur:oh-my-posh-bin" = "latest" # not in the official Arch repos

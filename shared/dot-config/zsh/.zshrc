@@ -61,6 +61,8 @@ eval "$(mise activate zsh)"
 source ~/.config/aliasrc
 source ~/.config/funcrc
 
+fpath+=("$HOME/.local/share/zsh/site-functions")
+
 which pnpm &>/dev/null && eval "$(pnpm completion zsh)"
 # Start tmux (only for interactive shells, not inside Rex)
 if [ -z "$TMUX" ] && [[ -o interactive ]] && [ "$TERM_PROGRAM" != "rex" ]; then

@@ -28,13 +28,6 @@ export KEYTIMEOUT=1
 export MANWIDTH=999
 export MANPAGER="nvim +Man!"
 
-export NVM_DIR="$HOME/.nvm"
-
-# Setup envs for own and client paths
-export REPOS_ROOT=$HOME/repos
-export REPOS_OWN=$REPOS_ROOT/o
-export DOTFILES_REPO=$REPOS_ROOT/dotfiles
-
 function dedupe_path() {
   echo "$1" | tr ':' '\n' | sort | uniq | tr '\n' ':'
 }

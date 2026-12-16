@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Sets up a new machine from this repo:
+#   bash <(curl -fsSL https://dotfiles.mursunet.run)
+# Run it this way, not `curl | bash`: sudo needs a terminal to ask for a password.
+set -euo pipefail
+
+# everything is inside main() so a cut-off download runs nothing
+main() {
+  local repo="https://github.com/eloraju/dotfiles.git"
+  local dir="$HOME/repos/dotfiles" # must match dotfiles.root in mise/config.toml
+
+  case "$OSTYPE" in
+  darwin*)
+    # git comes with the Xcode Command Line Tools
+    if ! xcode-select -p >/dev/null 2>&1; then
+      xcode-select --install
+      echo "Re-run this script when the Xcode tools have finished installing."
+      exit 1
+    fi
+    ;;
+  linux*)
+    # git to clone, base-devel to build AUR packages
+    sudo pacman -S --needed --noconfirm git base-devel
+    # mise's aur manager needs paru or yay to exist already
+    if ! command -v paru >/dev/null && ! command -v yay >/dev/null; then
+      local tmp
+      tmp="$(mktemp -d)"
+      git clone https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
+      (cd "$tmp/paru-bin" && makepkg -si --noconfirm)
+    fi
+    ;;
+  *)
+    echo "Unsupported OS: $OSTYPE"
+    exit 1
+    ;;
+  esac
+
+  # installs to ~/.local/bin/mise
+  command -v mise >/dev/null || curl -fsSL https://mise.run | sh
+  export PATH="$HOME/.local/bin:$PATH"
+
+  # decides which config files load, so it has to be set before mise reads any
+  export MISE_AUTO_ENV=true
+
+  # clone the repo to $dir, link ~/.config/mise -> $dir/mise, then apply
+  # packages, dotfiles and tools from that config
+  mise bootstrap --from "$repo" --from-dir "$dir" --config-dir mise
+
+  # the mise.run installer does not set up completions
+  mise completion zsh --install
+}
+
+main "$@"

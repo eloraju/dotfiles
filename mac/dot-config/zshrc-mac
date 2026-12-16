@@ -1,7 +1,7 @@
 # this is very mac specific...
 # add brew completions AND completions for commands installed with brew
-if type brew &>/dev/null; then
-  FPATH="$(brew --prefix)/share/zsh/site-functions:${FPATH}"
+if [ -d /opt/homebrew/share/zsh/site-functions ]; then
+  FPATH="/opt/homebrew/share/zsh/site-functions:${FPATH}"
 fi
 
 # bun completions

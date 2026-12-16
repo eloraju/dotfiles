@@ -23,7 +23,6 @@ exclude = ["dot-config/.gitignore", "**/.DS_Store"]
 "~/.config/newvim" = { mode = "symlink" }
 "~/.config/nvim" = { mode = "symlink" }
 "~/.config/ohmyposh" = { mode = "symlink" }
-"~/.config/television" = { mode = "symlink" }
 "~/.config/tmux" = { mode = "symlink" }
 "~/.config/yazi" = { mode = "symlink" }
 "~/.config/zsh" = { mode = "symlink" }
@@ -47,3 +46,23 @@ exclude = ["**/.DS_Store"]
 
 [bootstrap]
 dotfile_groups = ["shared"]          # fallback; the per-OS files replace this list
+
+# Installed only by `mise bootstrap` / `mise bootstrap packages apply`.
+# A key without a prefix uses the machine's own manager: pacman on Arch, brew on macOS.
+[bootstrap.packages]
+bat = "latest"
+btop = "latest"
+eza = "latest"
+fabric-ai = "latest"
+fd = "latest"
+fzf = "latest"
+gum = "latest"
+imagemagick = "latest"
+luarocks = "latest"
+neovim = "latest"
+ripgrep = "latest"
+tealdeer = "latest"
+tmux = "latest"
+usage = "latest"
+yazi = "latest"
+zoxide = "latest"

@@ -11,8 +11,14 @@ BUN_BIN=$HOME/.bun/bin/
 PATH=$ANDROID_STUFF:$BUN_BIN:$PATH
 
 # opencode bin (installed with their own install script)
-export PATH=/Users/juuso.elo-rauta/.opencode/bin:$PATH
+export PATH=$HOME/.opencode/bin:$PATH
 # pi coding agent
 export PI_CODING_AGENT_DIR="$HOME/.config/pi"
 
-eval "$(/opt/homebrew/bin/brew shellenv)"
+# Homebrew prefix. mise installs brew packages there without Homebrew itself,
+# so the brew command only exists on machines where Homebrew was installed by hand.
+if [ -x /opt/homebrew/bin/brew ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+else
+  export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
+fi

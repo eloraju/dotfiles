@@ -1,2 +1,6 @@
 [bootstrap]
 dotfile_groups = ["shared", "mac"]
+
+[bootstrap.packages]
+"brew-cask:flameshot" = "latest"
+oh-my-posh = "latest"

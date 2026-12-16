@@ -11,7 +11,7 @@ Phases 1–2 keep stow; phase 3 is the actual switch.
 
 ```
 dotfiles/
-├── bootstrap            # curl-able script, served via dotfiles.eloraju.xyz
+├── bootstrap            # curl-able script, served via dotfiles.mursunet.run
 ├── mise/                # becomes ~/.config/mise (linked as a whole directory)
 │   ├── miserc.toml      # auto_env = true
 │   ├── config.toml      # tools, groups, packages, shared group list
@@ -198,11 +198,11 @@ Everyday commands after the switch:
    main "$@"
    ```
 
-4. Point `dotfiles.eloraju.xyz` at the raw file on GitHub (redirect), so the
+4. Point `dotfiles.mursunet.run` at the raw file on GitHub (redirect), so the
    script has one home. Run it as:
 
    ```sh
-   bash <(curl -fsSL https://dotfiles.eloraju.xyz)
+   bash <(curl -fsSL https://dotfiles.mursunet.run)
    ```
 
    Not `curl | bash`: without a terminal mise's sudo step fails instead of
@@ -262,9 +262,17 @@ the tool is installed.
 - **Completions for `brew:` formulae.** Expected to be linked into the prefix
   like Homebrew does, but the docs only say so for casks.
 
-- **AUR key syntax.** The docs list an `aur` manager (runs through `paru` or
-  `yay`) but show no example key; `"aur:<name>"` is a guess. Also unknown:
-  whether mise installs `paru` itself or expects it.
+- **AUR (settled).** The key is `"aur:<name>"`. mise does not install the
+  helper: `paru` or `yay` and `base-devel` must exist first, so the
+  `bootstrap` script installs them. mise runs the helper with `--noconfirm`,
+  so PKGBUILDs are not shown for review.
+- **Which Linux packages are AUR-only.** An unprefixed key uses pacman and
+  fails if the package is not in the official repos; mise does not fall back
+  to AUR. `fabric-ai`, `opencode` and `wiremix` need checking with
+  `pacman -Si <name>` on the Linux machine.
+- **`oh-my-posh` on Arch.** Declared as `aur:oh-my-posh-bin` on the
+  assumption that it is not in the official repos; confirm on the Linux
+  machine.
 - **`[dotfiles]` entry vs group on the same path.** Not documented which wins;
   avoid the combination.
 - **Private repo.** The script assumes `eloraju/dotfiles` is public.

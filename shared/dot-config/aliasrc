@@ -38,5 +38,3 @@ alias ....="cd ../../.."
 alias bgh='GH_HOST=barona.ghe.com gh'
 
 alias blab='HTTPS_PROXY=socks5h://127.0.0.1:1080 GITLAB_HOST=gitlab.baronatechnologies.fi glab'
-
-alias fabric='fabric-ai'

@@ -4,3 +4,46 @@ python = "3.14"
 rust = "latest"
 antigravity-cli = "latest"
 "npm:typescript-language-server" = "latest"
+
+[settings]
+dotfiles.root = "~/repos/dotfiles"   # group roots are relative to this
+dotfiles.relative_symlinks = true    # same link style stow used
+
+# Each group deploys its tree into ~ file by file (symlink-each).
+# `entries` link a directory as a whole, so new files in it need no re-apply
+# and untracked content (tmux plugins, zsh caches) is not walked.
+
+[dotfile_groups.shared]              # root = <dotfiles.root>/shared
+dot_prefix = true                    # dot-config -> .config
+exclude = ["dot-config/.gitignore", "**/.DS_Store"]
+
+[dotfile_groups.shared.entries]
+"~/.bin" = { mode = "symlink" }
+"~/.config/colorschemes" = { mode = "symlink" }
+"~/.config/newvim" = { mode = "symlink" }
+"~/.config/nvim" = { mode = "symlink" }
+"~/.config/ohmyposh" = { mode = "symlink" }
+"~/.config/television" = { mode = "symlink" }
+"~/.config/tmux" = { mode = "symlink" }
+"~/.config/yazi" = { mode = "symlink" }
+"~/.config/zsh" = { mode = "symlink" }
+
+[dotfile_groups.mac]
+dot_prefix = true
+exclude = ["dot-config/.gitignore", "**/.DS_Store"]
+
+[dotfile_groups.mac.entries]
+"~/.config/ghostty" = { mode = "symlink" }
+
+[dotfile_groups.linux]
+dot_prefix = true
+exclude = ["**/.DS_Store"]
+
+[dotfile_groups.linux.entries]
+"~/.config/awesome" = { mode = "symlink" }
+"~/.config/ghostty" = { mode = "symlink" }
+"~/.config/hypr" = { mode = "symlink" }
+"~/.config/noctalia" = { mode = "symlink" }
+
+[bootstrap]
+dotfile_groups = ["shared"]          # fallback; the per-OS files replace this list

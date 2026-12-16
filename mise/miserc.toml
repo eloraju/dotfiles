@@ -1,0 +1,2 @@
+# must live here: auto_env has no effect in config.toml
+auto_env = true

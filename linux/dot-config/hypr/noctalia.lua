@@ -2,8 +2,11 @@
 
 local primary = "rgb(37f499)"
 local surface = "rgb(212337)"
+local on_surface = "rgb(ebfafa)"
 local secondary = "rgb(04d1f9)"
+local on_secondary = "rgb(171928)"
 local error = "rgb(f16c75)"
+local on_error = "rgb(171928)"
 
 local function apply_theme()
     hl.config({
@@ -13,7 +16,6 @@ local function apply_theme()
                 inactive_border = surface,
             },
         },
-
         group = {
             col = {
                 border_active = secondary,
@@ -29,6 +31,10 @@ local function apply_theme()
                     locked_active = error,
                     locked_inactive = surface,
                 },
+                text_color = on_secondary,
+                text_color_inactive = on_surface,
+                text_color_locked_active = on_error,
+                text_color_locked_inactive = on_surface,
             },
         },
     })
@@ -38,8 +44,11 @@ return {
     colors = {
         primary = primary,
         surface = surface,
+        on_surface = on_surface,
         secondary = secondary,
+        on_secondary = on_secondary,
         error = error,
+        on_error = on_error,
     },
     apply_theme = apply_theme
 }

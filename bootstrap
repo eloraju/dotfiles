@@ -1,65 +1,171 @@
 #!/usr/bin/env bash
-# Sets up a new machine from this repo:
+# Sets up a new machine from https://github.com/eloraju/mise-dotfiles:
 #   bash <(curl -fsSL https://dotfiles.mursunet.run)
-# Run it this way, not `curl | bash`: sudo needs a terminal to ask for a password.
+#   bash <(curl -fsSL https://dotfiles.mursunet.run) desktop   # skip the profile question
+# Run it this way, not `curl | bash`: sudo and the profile question need a terminal.
 set -euo pipefail
 
-# everything is inside main() so a cut-off download runs nothing
-main() {
-  local repo="https://github.com/eloraju/dotfiles.git"
-  local dir="$HOME/repos/dotfiles" # must match dotfiles.root in mise/config.toml
+# history of the tracked dotfiles and the mise config, kept by `mise dot`
+REPO="https://github.com/eloraju/mise-dotfiles.git"
+# the same repo as plain files, used to look up profile names before mise exists
+REPO_RAW="https://raw.githubusercontent.com/eloraju/mise-dotfiles/main"
+# per-machine file that selects the profile; mise never saves or shares it
+PROFILE_FILE="$HOME/.config/mise/miserc.local.toml"
 
+if [ -t 1 ]; then
+  bold=$'\033[1m' dim=$'\033[2m' green=$'\033[32m' red=$'\033[31m' reset=$'\033[0m'
+else
+  bold="" dim="" green="" red="" reset=""
+fi
+
+step() { printf '\n%s==>%s %s%s%s\n' "$green" "$reset" "$bold" "$*" "$reset"; }
+info() { printf '    %s%s%s\n' "$dim" "$*" "$reset"; }
+fail() {
+  printf '\n%serror:%s %s\n' "$red" "$reset" "$*" >&2
+  exit 1
+}
+
+# Prints the profile names the repo's config uses, one per line. They are the
+# values of `env = ...` on packages, of `profile = ...` on tracked dotfiles, and
+# the names under [env_sets] in miserc.toml. Prints nothing if the repo cannot
+# be read.
+known_profiles() {
+  {
+    curl -fsSL --max-time 10 "$REPO_RAW/config/config.toml" 2>/dev/null |
+      grep -oE '(env|profile) *= *("[^"]+"|\[[^]]*\])' |
+      grep -oE '"[^"]+"' | tr -d '"' || true
+    curl -fsSL --max-time 10 "$REPO_RAW/config/miserc.toml" 2>/dev/null |
+      sed -n '/^\[env_sets\]/,/^\[/p' |
+      grep -oE '^[A-Za-z0-9_-]+ *=' | tr -d ' =' || true
+  } | sort -u
+}
+
+# Sets $profile: from the first argument, from an earlier run, or by asking.
+# An empty profile means the machine only gets what every machine gets.
+choose_profile() {
+  profile="${1:-}"
+  if [ -n "$profile" ]; then
+    info "Profile from the command line: $profile"
+    return
+  fi
+  if [ -s "$PROFILE_FILE" ]; then
+    profile="keep"
+    info "Keeping the profile this machine already has:"
+    info "$(grep -E '^env' "$PROFILE_FILE" || echo "(none set in $PROFILE_FILE)")"
+    return
+  fi
+  if [ ! -t 0 ]; then
+    info "No terminal to ask on, so no profile is set."
+    return
+  fi
+
+  local names=() name
+  while IFS= read -r name; do
+    [ -n "$name" ] && names+=("$name")
+  done < <(known_profiles)
+
+  if [ "${#names[@]}" -gt 0 ]; then
+    echo "    A profile adds the packages and files meant for one kind of machine."
+    echo "    Profiles found in the dotfiles repo:"
+    echo
+    PS3=$'\n    Number of the profile for this machine: '
+    select name in "${names[@]}" "none"; do
+      [ -n "$name" ] && break
+      echo "    Type one of the numbers above."
+    done
+    [ "$name" = "none" ] || profile="$name"
+  else
+    echo "    Could not read any profile names from the dotfiles repo."
+    echo "    Type a profile name if this machine should use one (for example"
+    echo "    desktop or server), or press Enter for none. The name is not checked."
+    echo
+    read -r -p "    Profile: " profile
+  fi
+}
+
+main() {
+  step "Checking the system"
   case "$OSTYPE" in
   darwin*)
-    # git comes with the Xcode Command Line Tools
+    info "macOS: git comes with the Xcode Command Line Tools"
     if ! xcode-select -p >/dev/null 2>&1; then
       xcode-select --install
-      echo "Re-run this script when the Xcode tools have finished installing."
-      exit 1
+      fail "Run this script again when the Xcode tools have finished installing."
     fi
     ;;
   linux*)
-    # git to clone, base-devel to build AUR packages
+    info "Arch Linux: installing git and base-devel (asks for your password)"
+    # git to fetch the dotfiles, base-devel to build AUR packages
     sudo pacman -S --needed --noconfirm git base-devel
     # mise's aur manager needs paru or yay to exist already
     if ! command -v paru >/dev/null && ! command -v yay >/dev/null; then
+      info "Building paru, which installs packages from the AUR"
       local tmp
       tmp="$(mktemp -d)"
       git clone https://aur.archlinux.org/paru-bin.git "$tmp/paru-bin"
       (cd "$tmp/paru-bin" && makepkg -si --noconfirm)
     fi
     ;;
-  *)
-    echo "Unsupported OS: $OSTYPE"
-    exit 1
-    ;;
+  *) fail "Unsupported system: $OSTYPE" ;;
   esac
 
-  # installs to ~/.local/bin/mise
-  command -v mise >/dev/null || curl -fsSL https://mise.run | sh
+  step "Installing mise"
+  if command -v mise >/dev/null; then
+    info "Already installed: $(command -v mise)"
+  else
+    info "Downloading it to ~/.local/bin/mise"
+    curl -fsSL https://mise.run | sh
+  fi
   export PATH="$HOME/.local/bin:$PATH"
 
-  # decides which config files load, so it has to be set before mise reads any
-  export MISE_AUTO_ENV=true
-
-  # mise only reuses an existing checkout when its origin is exactly the URL
-  # passed to --from, so a clone made over ssh (git@github.com:...) is refused.
-  # Pass the checkout's own origin in that case.
-  local origin
-  if origin="$(git -C "$dir" remote get-url origin 2>/dev/null)"; then
-    repo="$origin"
+  step "Choosing a profile"
+  local profile
+  choose_profile "${1:-}"
+  if [ "$profile" = "keep" ]; then
+    :
+  elif [ -n "$profile" ]; then
+    mkdir -p "$(dirname "$PROFILE_FILE")"
+    printf 'env = ["%s"]\n' "$profile" >"$PROFILE_FILE"
+    info "Wrote $PROFILE_FILE (edit or delete it to change the profile later)"
+  else
+    info "No profile: this machine gets only what every machine gets."
   fi
 
-  # clone the repo to $dir (or reuse the checkout that is there), link
-  # ~/.config/mise -> $dir/mise, then apply packages, dotfiles and tools
-  mise bootstrap --from "$repo" --from-dir "$dir" --config-dir mise
+  if grep -qs '^\[history\.origin\]' "$HOME/.config/mise/config.local.toml"; then
+    step "Applying the configuration"
+    info "This machine already follows a dotfiles repo, so nothing is restored."
+    info "Installing any missing packages and tools."
+    mise bootstrap
+  else
+    step "Restoring dotfiles and installing packages and tools"
+    info "From $REPO"
+    info "Each tracked file is put at its place in your home folder, then the"
+    info "packages and tools from the restored mise config are installed."
+    info "This can take a while and may ask for your password."
+    # A file that already exists and differs stops this before anything is written.
+    if ! mise bootstrap --adopt "$REPO"; then
+      echo
+      echo "    Setup stopped. If it says the setup is paused, some files on this"
+      echo "    machine differ from the ones in the repo:"
+      echo "      mise dot status                    # lists them"
+      echo "      mise dot pull --take-remote-all    # take the repo's versions"
+      echo "    Then run this script again."
+      exit 1
+    fi
+  fi
 
+  step "Setting up shell completions"
   # the mise.run installer does not set up completions
   mise completion zsh --install
-
   # completions for the tools mise just installed; later installs are
-  # covered by the postinstall hook in mise/config.toml
+  # covered by the postinstall hook in ~/.config/mise/config.toml
   mise exec -- misecompsync --quiet
+
+  step "Done"
+  info "Open a new terminal to start using the setup."
+  info "This machine fetches the dotfiles over HTTPS. To push changes from it,"
+  info "connect it over SSH: mise dot origin set <ssh-url> --sync manual"
 }
 
+# main is only called on the last line, so a cut-off download runs nothing
 main "$@"

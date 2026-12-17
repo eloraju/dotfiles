@@ -5,6 +5,7 @@ rust = "latest"
 antigravity-cli = "latest"
 "npm:typescript-language-server" = "latest"
 "github:alltuner/mise-completions-sync" = "latest" # the command is `misecompsync`
+claude-code = "latest"
 
 # Write shell completions for each tool mise installs, into
 # ~/.local/share/mise-completions/<shell>/ (added to fpath in .zshrc).

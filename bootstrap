@@ -42,8 +42,16 @@ main() {
   # decides which config files load, so it has to be set before mise reads any
   export MISE_AUTO_ENV=true
 
-  # clone the repo to $dir, link ~/.config/mise -> $dir/mise, then apply
-  # packages, dotfiles and tools from that config
+  # mise only reuses an existing checkout when its origin is exactly the URL
+  # passed to --from, so a clone made over ssh (git@github.com:...) is refused.
+  # Pass the checkout's own origin in that case.
+  local origin
+  if origin="$(git -C "$dir" remote get-url origin 2>/dev/null)"; then
+    repo="$origin"
+  fi
+
+  # clone the repo to $dir (or reuse the checkout that is there), link
+  # ~/.config/mise -> $dir/mise, then apply packages, dotfiles and tools
   mise bootstrap --from "$repo" --from-dir "$dir" --config-dir mise
 
   # the mise.run installer does not set up completions

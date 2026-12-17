@@ -50,12 +50,12 @@ fi
 source ~/.config/zsh/npm_completion.zsh
 
 # init different cli tools
+eval "$(mise activate zsh)"
 source <(fzf --zsh)
-eval "$(zoxide init zsh --cmd cd)"
+eval "$(zoxide init zsh)"
 eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/prompt.yml)"
 eval "$(op completion zsh)"
 eval "$(docker completion zsh)"
-eval "$(mise activate zsh)"
 
 # Source functions and aliases after everything else so defaults from inits don't override these
 source ~/.config/aliasrc
@@ -89,4 +89,4 @@ _comp_options+=(globdots)
 
 
 # bun completions
-[ -s "/Users/juuso.elo-rauta/.bun/_bun" ] && source "/Users/juuso.elo-rauta/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"

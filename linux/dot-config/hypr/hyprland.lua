@@ -17,7 +17,7 @@ require("windowrules")
 
 hl.env("XCURSOR_SIZE", "24")
 hl.env("HYPRCURSOR_SIZE", "24")
-hl.env("PATH", "/home/juuso/.bin:" .. (os.getenv("PATH") or ""))
+hl.env("PATH", os.getenv("HOME") .. "/.bin:" .. (os.getenv("PATH") or ""))
 
 -- ghostty dead keys "fix" https://github.com/ghostty-org/ghostty/discussions/8899
 hl.env("GTK_IM_MODULE", "ibus")

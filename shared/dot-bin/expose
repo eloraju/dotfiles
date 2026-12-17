@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
 #
-# Expose a local port at https://<subdomain>.mursunet.org through the
+# Expose a local port at https://<subdomain>.<domain>.org through the
 # self-hosted NetBird reverse proxy, using the management API.
 
-BASE_DOMAIN="mursunet.org"
-OP_API_HOST_REF="op://Lab/Netbird token/hostname"
-OP_API_TOKEN_REF="op://Lab/Netbird token/credential"
+OP_ITEM_ID="6ivg3itxtmrqbobp2t5uxa7bzi"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/expose"
 NAME_PREFIX="expose-"
 POLL_SECONDS=5
 READY_TIMEOUT=30
 TLS_TIMEOUT=120
+BASE_DOMAIN="${EXPOSE_BASE_DOMAIN:-}" # filled in by load_domain
 
 SELF="$(realpath "${BASH_SOURCE[0]}")"
 
 usage() {
   cat <<EOF
-Expose a local port at https://<subdomain>.$BASE_DOMAIN
+Expose a local port at https://<subdomain>.<domain>
 
 Usage
   expose [flags] open <port> [subdomain]   Create a reverse proxy service
@@ -65,14 +64,30 @@ banner() {
 
 # ---------- api ----------
 
+# Sets BASE_DOMAIN. Read from 1Password once, then kept in the state
+# directory, so list, close and the background watcher need no unlock.
+load_domain() {
+  [[ -n "$BASE_DOMAIN" ]] && return
+  local cache="$STATE_DIR/domain"
+  if [[ -s "$cache" ]]; then
+    BASE_DOMAIN=$(<"$cache")
+  else
+    BASE_DOMAIN=$(op item get "$OP_ITEM_ID" --fields label=domain) && [[ -n "$BASE_DOMAIN" ]] ||
+      die "Could not read the domain from 1Password."
+    mkdir -p "$STATE_DIR" && printf '%s\n' "$BASE_DOMAIN" >"$cache"
+  fi
+  export EXPOSE_BASE_DOMAIN="$BASE_DOMAIN"
+}
+
 load_credentials() {
+  load_domain
   if [[ -z "$NETBIRD_API_URL" ]]; then
     local host
-    host=$(op read "$OP_API_HOST_REF") || die "Could not read the management host from 1Password."
+    host=$(op item get "$OP_ITEM_ID" --fields label=hostname --reveal) || die "Could not read the management host from 1Password."
     NETBIRD_API_URL="https://$host"
   fi
   if [[ -z "$NETBIRD_API_TOKEN" ]]; then
-    NETBIRD_API_TOKEN=$(op read "$OP_API_TOKEN_REF") || die "Could not read the API token from 1Password."
+    NETBIRD_API_TOKEN=$(op item get "$OP_ITEM_ID" --fields label=credential --reveal) || die "Could not read the API token from 1Password."
   fi
   export NETBIRD_API_URL NETBIRD_API_TOKEN
 }
@@ -248,6 +263,7 @@ watch_cleanup() {
 # Keeps the service up until a signal arrives or the port stops listening
 watch() {
   local port="$1"
+  load_domain
   trap 'watch_cleanup "$port"' INT TERM EXIT
   while :; do
     sleep "$POLL_SECONDS" &
@@ -313,6 +329,7 @@ cmd_open() {
   fi
 
   check_port "$port"
+  load_domain
 
   if [[ -f "$(state_file "$port")" ]]; then
     if pid_alive "$(state_get "$port" pid)"; then
@@ -414,6 +431,7 @@ cmd_open() {
 cmd_close() {
   local key="$1" port pid
   [[ -n "$key" ]] || die "Usage: expose close <port|subdomain>"
+  load_domain
 
   port=$(find_state "$key")
   if [[ -n "$port" ]]; then
@@ -463,6 +481,7 @@ cmd_close() {
 
 cmd_list() {
   local f rows=()
+  load_domain
   for f in "$STATE_DIR"/*.json; do
     [[ -f "$f" ]] || continue
     if ! pid_alive "$(jq -r .pid "$f")"; then

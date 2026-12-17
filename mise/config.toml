@@ -6,6 +6,9 @@ antigravity-cli = "latest"
 "npm:typescript-language-server" = "latest"
 "github:alltuner/mise-completions-sync" = "latest" # the command is `misecompsync`
 claude-code = "latest"
+fzf = "latest"
+zoxide = "latest"
+yazi = "latest"
 
 # Write shell completions for each tool mise installs, into
 # ~/.local/share/mise-completions/<shell>/ (added to fpath in .zshrc).
@@ -61,7 +64,6 @@ bat = "latest"
 btop = "latest"
 eza = "latest"
 fd = "latest"
-fzf = "latest"
 gum = "latest"
 imagemagick = "latest"
 luarocks = "latest"
@@ -70,5 +72,3 @@ ripgrep = "latest"
 tealdeer = "latest"
 tmux = "latest"
 usage = "latest"
-yazi = "latest"
-zoxide = "latest"
